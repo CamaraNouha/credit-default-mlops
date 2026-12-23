@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Tests / couverture
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+test-results/
+
+# Données et modèles (jamais dans Git)
+data/raw/*
+data/processed/*
+models/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!models/.gitkeep
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+app/static/*
+!app/static/.gitkeep
+
+# Secrets
+.env
+*.pem
+
+# Terraform
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
+!terraform/*.tfvars.example
+
+# MLflow (bonus)
+mlruns/
+mlartifacts/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
