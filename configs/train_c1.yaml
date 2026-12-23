@@ -1,0 +1,20 @@
+# Configuration d'entraînement C1
+name: C1
+seed: 42
+
+split:
+  test_size: 0.15   # 15 % pour le test final
+  val_size: 0.15    # 15 % pour la validation (sélection, promotion)
+
+model:
+  architecture: RandomForestClassifier
+  params:
+    n_estimators: 100
+    max_depth: 5
+    min_samples_leaf: 1
+    class_weight: balanced   # compense les 22 % de défauts
+
+decision:
+  threshold: 0.5        # seuil de classe défaut / pas défaut
+  approve_below: 0.35   # PD < 0.35        -> accord
+  refuse_from: 0.60     # PD >= 0.60       -> refus ; entre les deux -> étude manuelle
