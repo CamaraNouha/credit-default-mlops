@@ -51,6 +51,6 @@ jobs:
             test-results/
 
       - name: Analyse SonarQube Cloud + Quality Gate
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@v6
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_MLOPS }}
