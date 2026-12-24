@@ -17,16 +17,16 @@ from pathlib import Path
 import joblib
 import sklearn
 import yaml
-from src.models import build_model, for_serving
 from sklearn.model_selection import train_test_split
-
 
 from src.data import RAW_PATH, load_raw
 from src.evaluate import compute_metrics, confusion, measure_inference
+from src.models import build_model, for_serving
+from src.paths import safe_path
 from src.preprocessing import FEATURE_COLUMNS, prepare_training_data
 
 
-def load_config(path: str | Path) -> dict:
+def load_config(path: Path) -> dict:
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
@@ -85,8 +85,12 @@ def main(argv=None) -> dict:
     parser.add_argument("--output-dir", default="models")
     args = parser.parse_args(argv)
 
-    cfg = load_config(args.config)
-    data_path = Path(args.data)
+    # Tous les chemins reçus en argument sont validés avant usage.
+    config_path = safe_path(args.config)
+    data_path = safe_path(args.data)
+    out_dir = safe_path(args.output_dir)
+
+    cfg = load_config(config_path)
 
     # 1. Données
     df = load_raw(data_path)
@@ -111,8 +115,7 @@ def main(argv=None) -> dict:
     test_proba = model.predict_proba(X_test)[:, 1]
     inference = measure_inference(model, X_test.head(1000))
 
-    # 4. Sauvegarde du modèle et de ses métadonnées
-    out_dir = Path(args.output_dir)
+    # 4. Sauvegarde du modèle et de ses métadonnées (out_dir est déjà validé)
     out_dir.mkdir(parents=True, exist_ok=True)
     model_path = out_dir / "model.joblib"
     joblib.dump(model, model_path, compress=3)
