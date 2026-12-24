@@ -1,0 +1,8 @@
+{
+  "EDUCATION": 7, "MARRIAGE": 1, "AGE": 10,
+  "PAY_1": 0, "PAY_2": 0, "PAY_3": 0, "PAY_4": 0, "PAY_5": 0, "PAY_6": 0,
+  "BILL_AMT1": 1000, "BILL_AMT2": 1000, "BILL_AMT3": 1000,
+  "BILL_AMT4": 1000, "BILL_AMT5": 1000, "BILL_AMT6": 1000,
+  "PAY_AMT1": -500, "PAY_AMT2": 0, "PAY_AMT3": 0,
+  "PAY_AMT4": 0, "PAY_AMT5": 0, "PAY_AMT6": 0
+}
