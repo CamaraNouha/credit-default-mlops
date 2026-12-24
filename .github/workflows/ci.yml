@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests-qualite:
+    name: Tests et qualité
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # historique complet, nécessaire à SonarQube
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Installer les dépendances
+        run: pip install -r requirements-dev.txt
+
+      - name: Tests unitaires (prétraitement, métriques, décision)
+        run: pytest tests/unit --cov --cov-report= --junitxml=test-results/unit.xml
+
+      - name: Tests d'intégration (API + modèle)
+        run: >
+          pytest tests/integration --cov --cov-append
+          --cov-report=xml --cov-report=term
+          --junitxml=test-results/integration.xml
+
+      - name: Publier les résultats et la couverture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-tests
+          path: |
+            coverage.xml
+            test-results/
+
+      - name: Analyse SonarQube Cloud + Quality Gate
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
