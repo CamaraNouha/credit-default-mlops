@@ -35,6 +35,7 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request("/health"),
+  modelCard: () => request("/model-card"),
   predict: (client) =>
     request("/predict", { method: "POST", body: JSON.stringify(client) }),
 };

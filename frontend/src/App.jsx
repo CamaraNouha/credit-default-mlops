@@ -1,23 +1,21 @@
-import { useEffect, useState } from "react";
-import { api } from "./api/client";
+import { Route, Routes } from "react-router-dom";
+import Header from "./components/layout/Header";
+import AnalysisPage from "./pages/AnalysisPage";
+import ModelCardPage from "./pages/ModelCardPage";
 
 export default function App() {
-  const [health, setHealth] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    api.health().then(setHealth).catch((err) => setError(err.message));
-  }, []);
-
   return (
-    <main className="mx-auto max-w-xl p-10">
-      <h1 className="text-2xl font-bold text-slate-900">Credit Risk — vérification</h1>
-      {error && <p className="mt-4 rounded bg-red-100 p-3 text-red-700">{error}</p>}
-      {health && (
-        <pre className="mt-4 rounded bg-white p-4 text-sm shadow">
-          {JSON.stringify(health, null, 2)}
-        </pre>
-      )}
-    </main>
+    <div className="flex min-h-screen flex-col">
+      <Header />
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
+        <Routes>
+          <Route path="/" element={<AnalysisPage />} />
+          <Route path="/modele" element={<ModelCardPage />} />
+        </Routes>
+      </main>
+      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
+        Données : UCI « Default of Credit Card Clients » · Mini-projet DevOps &amp; MLOps
+      </footer>
+    </div>
   );
 }
