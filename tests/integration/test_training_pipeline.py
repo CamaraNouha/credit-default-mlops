@@ -39,13 +39,15 @@ def trained(tmp_path_factory):
     config_path.write_text(yaml.safe_dump(TEST_CONFIG), encoding="utf-8")
 
     out_dir = tmp / "models"
-    metadata = train_main([
-        "--config", str(config_path),
-        "--data", str(data_path),
-        "--model-version", "v-test",
-        "--dataset-version", "D-test",
-        "--output-dir", str(out_dir),
-    ])
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("MLOPS_ROOT", str(tmp))  # le dossier temporaire devient la zone autorisée
+        metadata = train_main([
+            "--config", str(config_path),
+            "--data", str(data_path),
+            "--model-version", "v-test",
+            "--dataset-version", "D-test",
+            "--output-dir", str(out_dir),
+        ])
     return out_dir, metadata
 
 
