@@ -341,4 +341,4 @@ Applications, 36(2), 2473–2480.
 **Auteur** : Camara Nouha — élève ingénieur en Intelligence Artificielle, ENIAD Berkane.
 Recherche un stage de fin d'études (PFE) de 6 mois à partir de février 2027, en data et IA
 appliquées à la finance.
-[LinkedIn](https://www.linkedin.com/in/TON-PROFIL) · [GitHub](https://github.com/CamaraNouha)
+[LinkedIn](https://www.linkedin.com/in/nouha-camara-1aa150285/) · [GitHub](https://github.com/CamaraNouha)
