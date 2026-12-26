@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   packages: write   # publier l'image dans GitHub Container Registry
+  id-token: write   # jeton OIDC pour s'authentifier auprès de Google Cloud sans clé
 
 concurrency:
   group: cd-main
@@ -22,6 +23,9 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      short_sha: ${{ steps.tag.outputs.short_sha }}
+      digest: ${{ steps.publish.outputs.digest }}
 
     steps:
       - name: Récupérer exactement le commit validé par la CI
@@ -30,9 +34,11 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Définir le tag unique de la livraison
+        id: tag
         run: |
           SHORT_SHA="$(git rev-parse --short=7 HEAD)"
           echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           # GHCR exige un nom d'image en minuscules
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
@@ -60,11 +66,7 @@ jobs:
       - name: Tester l'image (smoke test sur le conteneur)
         run: |
           docker run -d --name api -p 8000:8000 "$IMAGE:$SHORT_SHA"
-          for i in $(seq 1 30); do
-            curl -fs http://localhost:8000/health && break
-            sleep 2
-          done
-          python scripts/smoke_test.py http://localhost:8000 v1
+          python scripts/smoke_test.py http://localhost:8000 v1 --wait 60
 
       - name: Logs du conteneur (en cas d'échec)
         if: failure()
@@ -78,10 +80,12 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publier l'image
+        id: publish
         run: |
           docker push "$IMAGE:$SHORT_SHA"
           DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$SHORT_SHA")"
           echo "DIGEST=${DIGEST}" >> "$GITHUB_ENV"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
 
       - name: Résumé de la livraison
         run: |
@@ -102,3 +106,96 @@ jobs:
         with:
           name: modele-${{ env.SHORT_SHA }}
           path: models/metadata.json
+
+  deploiement:
+    name: Déployer sur GKE et vérifier en production
+    needs: livraison
+    runs-on: ubuntu-latest
+    env:
+      NAMESPACE: credit-risk
+      SHORT_SHA: ${{ needs.livraison.outputs.short_sha }}
+      DIGEST: ${{ needs.livraison.outputs.digest }}
+
+    steps:
+      - name: Récupérer le commit livré
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Authentification Google Cloud (Workload Identity Federation, sans clé)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - name: Accès au cluster GKE
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_REGION }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Mémoriser la version actuellement en service
+        run: |
+          PREVIOUS="$(kubectl get deployment credit-api -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+          echo "PREVIOUS_IMAGE=${PREVIOUS:-aucune}" >> "$GITHUB_ENV"
+          echo "Version en service avant déploiement : ${PREVIOUS:-aucune}"
+
+      - name: Déployer la nouvelle version
+        id: deploy
+        run: |
+          # Le CD fixe la version déployée dans la configuration Kustomize, puis l'applique.
+          sed -i "s/newTag: .*/newTag: \"${SHORT_SHA}\"/" k8s/kustomization.yaml
+          kubectl apply -k k8s
+          kubectl annotate deployment/credit-api -n "$NAMESPACE" --overwrite \
+            kubernetes.io/change-cause="CD ${SHORT_SHA} (exécution ${{ github.run_id }})"
+          kubectl rollout status deployment/credit-api -n "$NAMESPACE" --timeout=10m
+
+      - name: Récupérer l'URL publique
+        run: |
+          for i in $(seq 1 30); do
+            IP="$(kubectl get service credit-api -n "$NAMESPACE" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+            [ -n "$IP" ] && break
+            sleep 10
+          done
+          echo "APP_URL=http://${IP}" >> "$GITHUB_ENV"
+
+      - name: Smoke test sur l'URL cloud
+        run: python3 scripts/smoke_test.py "$APP_URL" v1 --wait 180
+
+      - name: Vérifier que les pods exécutent l'image livrée
+        run: |
+          EXPECTED="${DIGEST#*@}"
+          RUNNING="$(kubectl get pods -n "$NAMESPACE" -l app=credit-api -o json \
+            | jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .status.containerStatuses[0].imageID')"
+          echo "Empreinte attendue : ${EXPECTED}"
+          echo "Empreintes des pods :"
+          echo "${RUNNING}"
+          echo "${RUNNING}" | grep -v -q "${EXPECTED}" && { echo "Un pod n'exécute pas l'image livrée."; exit 1; }
+          echo "Tous les pods exécutent l'image livrée."
+
+      - name: Résumé du déploiement
+        run: |
+          {
+            echo "## Déploiement ${SHORT_SHA} en production"
+            echo ""
+            echo "| Élément | Valeur |"
+            echo "|---|---|"
+            echo "| URL | ${APP_URL} |"
+            echo "| Image déployée | \`${DIGEST}\` |"
+            echo "| Version précédente | \`${PREVIOUS_IMAGE}\` |"
+            echo ""
+            echo '```'
+            kubectl get pods -n "$NAMESPACE" -l app=credit-api -o wide
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retour arrière automatique en cas d'échec
+        # Seulement si le déploiement a été tenté et qu'une version précédente existe.
+        if: failure() && steps.deploy.outcome != 'skipped' && env.PREVIOUS_IMAGE != 'aucune'
+        run: |
+          echo "Échec du déploiement : retour à ${PREVIOUS_IMAGE}"
+          kubectl rollout undo deployment/credit-api -n "$NAMESPACE"
+          kubectl rollout status deployment/credit-api -n "$NAMESPACE" --timeout=10m
+          echo "## Déploiement ${SHORT_SHA} refusé : retour automatique à ${PREVIOUS_IMAGE}" >> "$GITHUB_STEP_SUMMARY"
