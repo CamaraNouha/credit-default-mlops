@@ -57,7 +57,7 @@ export default function ModelCardPage() {
           <Info label="Commit Git" value={card.git_commit} mono />
           <Info label="Entraîné le" value={formatDateTime(card.trained_at)} />
           <Info label="Run MLflow" value={card.mlflow_run_id} mono />
-          <Info label="Empreinte des données" value={card.dataset_sha256?.slice(0, 16)} mono />
+          <Info label="Hash DVC des données" value={card.dvc_hash} mono />
         </dl>
       </Card>
 

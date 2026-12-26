@@ -6,3 +6,4 @@ httpx
 python-calamine
 matplotlib
 jupyter
+mlflow==3.19.0

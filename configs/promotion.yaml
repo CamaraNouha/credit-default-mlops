@@ -1,0 +1,8 @@
+# Règle de promotion, fixée AVANT les expériences.
+# Un candidat ne remplace la version en service que s'il passe TOUS ces contrôles,
+# mesurés sur le jeu de test (clients jamais vus à l'entraînement, voir src.train.split_by_id).
+
+min_roc_auc: 0.75                 # pouvoir discriminant minimal (Gini >= 0,50)
+min_f1_macro: 0.65                # équilibre bons / mauvais payeurs au seuil de décision
+max_latency_p95_ms: 50            # une prédiction doit rester instantanée pour le conseiller
+max_auc_drop_vs_production: 0.005 # pas de régression face à la version en service, sur le même test

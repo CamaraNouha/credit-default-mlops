@@ -38,6 +38,7 @@ terraform/*.tfvars
 terraform/tfplan
 
 # MLflow (bonus)
+mlflow.db
 mlruns/
 mlartifacts/
 

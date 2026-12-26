@@ -31,3 +31,5 @@ monitoring
 mlruns
 mlartifacts
 README.md
+.dvc
+mlflow.db

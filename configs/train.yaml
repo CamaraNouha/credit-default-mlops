@@ -1,4 +1,4 @@
-# Configuration d'entraînement C1
+# Configuration d'entraînement active : la modifier déclenche un réentraînement automatique
 name: C1
 seed: 42
 
