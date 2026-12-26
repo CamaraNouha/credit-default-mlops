@@ -1,6 +1,7 @@
 """Fixtures partagées par les tests."""
 
 import json
+import os
 
 import joblib
 import numpy as np
@@ -13,6 +14,9 @@ from app.config import settings
 from app.main import app
 from src.preprocessing import FEATURE_COLUMNS, preprocess
 
+
+# Pas de télémétrie MLflow pendant les tests (CI hors ligne).
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 TEST_MODEL_VERSION = "test-v0"
 
 VALID_CLIENT = {

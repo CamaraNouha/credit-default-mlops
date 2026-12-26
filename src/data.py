@@ -15,8 +15,12 @@ RENAME_MAP = {
 }
 
 
-def load_raw(path: str | Path = RAW_PATH) -> pd.DataFrame:
-    """Charge le dataset brut (.xls d'origine ou .csv) et normalise les noms de colonnes."""
+def load_raw(path: str | Path = RAW_PATH, keep_id: bool = False) -> pd.DataFrame:
+    """Charge le dataset brut (.xls d'origine ou .csv) et normalise les noms de colonnes.
+
+    keep_id=True conserve la colonne ID : elle sert à découper train/validation/test
+    de façon stable d'une version des données à l'autre (voir src.train.split_by_id).
+    """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(
@@ -33,7 +37,7 @@ def load_raw(path: str | Path = RAW_PATH) -> pd.DataFrame:
     df = df.rename(columns=RENAME_MAP)
 
     # ID est un simple identifiant de ligne : aucune valeur prédictive.
-    if "ID" in df.columns:
+    if "ID" in df.columns and not keep_id:
         df = df.drop(columns="ID")
 
     return df

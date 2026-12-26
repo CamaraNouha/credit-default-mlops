@@ -1,14 +1,18 @@
 name: CD
 
-# Se déclenche uniquement quand la CI a terminé AVEC SUCCÈS sur un push vers main.
+# Se déclenche quand la CI (tests) OU le réentraînement a terminé AVEC SUCCÈS sur main.
+# L'image embarque toujours la version du modèle promue « production » par le réentraînement :
+# un changement de code redéploie la même version du modèle, un nouveau modèle promu est déployé
+# automatiquement, et un candidat refusé ne déclenche rien.
 on:
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["CI", "Réentraînement"]
     types: [completed]
     branches: [main]
 
 permissions:
   contents: read
+  actions: read     # lire l'état de la CI pour le commit à livrer
   packages: write   # publier l'image dans GitHub Container Registry
   id-token: write   # jeton OIDC pour s'authentifier auprès de Google Cloud sans clé
 
@@ -16,16 +20,81 @@ concurrency:
   group: cd-main
   cancel-in-progress: false
 
+env:
+  BUCKET: gs://${{ vars.GCP_PROJECT_ID }}-ml
+
 jobs:
-  livraison:
-    name: Construire, tester et publier l'image
+  controle:
+    name: Vérifier les conditions de livraison
     if: >
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     outputs:
-      short_sha: ${{ steps.tag.outputs.short_sha }}
+      ok: ${{ steps.check.outputs.ok }}
+
+    steps:
+      - name: Authentification Google Cloud (Workload Identity Federation, sans clé)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - name: Installer gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Accès au cluster GKE
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_REGION }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Tests validés, modèle disponible, livraison nouvelle ?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER: ${{ github.event.workflow_run.path }}
+        run: |
+          echo "Déclencheur : ${TRIGGER}"
+          # Après un réentraînement, on ne livre que si la CI du même commit a réussi
+          # (sinon c'est la fin de la CI qui déclenchera la livraison).
+          if [[ "$TRIGGER" != *ci.yml* ]]; then
+            CI="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SHA}&event=push" \
+              --jq '.workflow_runs[0].conclusion // "en_cours"')"
+            if [ "$CI" != "success" ]; then
+              echo "CI du commit ${SHA} : ${CI}. Livraison laissée à la fin de la CI." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "ok=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          if ! gcloud storage ls "${BUCKET}/models/production/metadata.json" > /dev/null 2>&1; then
+            echo "Aucun modèle promu en production : le workflow Réentraînement doit d'abord produire v1." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Même commit et même modèle déjà en service (ex. CI puis réentraînement « inchangé ») : rien à faire.
+          MODEL_VERSION="$(gcloud storage cat "${BUCKET}/models/production/metadata.json" | jq -r .model_version)"
+          TAG="${SHA:0:7}-${MODEL_VERSION}"
+          RUNNING="$(kubectl get deployment credit-api -n credit-risk \
+            -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+          if [[ "$RUNNING" == *":${TAG}" ]]; then
+            echo "${TAG} est déjà en service : pas de nouvelle livraison." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+  livraison:
+    name: Construire, tester et publier l'image
+    needs: controle
+    if: needs.controle.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.model.outputs.tag }}
       digest: ${{ steps.publish.outputs.digest }}
+      model_version: ${{ steps.model.outputs.model_version }}
 
     steps:
       - name: Récupérer exactement le commit validé par la CI
@@ -33,40 +102,40 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Définir le tag unique de la livraison
-        id: tag
-        run: |
-          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
-          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
-          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          # GHCR exige un nom d'image en minuscules
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Nom de l'image
+        # GHCR exige un nom d'image en minuscules
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
-      - name: Installer Python
-        uses: actions/setup-python@v5
+      - name: Authentification Google Cloud (Workload Identity Federation, sans clé)
+        uses: google-github-actions/auth@v3
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: requirements.txt
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
 
-      - name: Installer les dépendances d'entraînement
-        run: pip install -r requirements.txt python-calamine
+      - name: Installer gcloud
+        uses: google-github-actions/setup-gcloud@v3
 
-      - name: Télécharger et vérifier le dataset
-        run: python scripts/download_data.py
-
-      - name: Entraîner le modèle (configuration C1)
-        env:
-          GIT_COMMIT: ${{ env.SHORT_SHA }}
-        run: python -m src.train --config configs/train_c1.yaml --model-version v1 --dataset-version D1
+      - name: Récupérer le modèle promu en production (aucun entraînement ici)
+        id: model
+        run: |
+          mkdir -p models
+          gcloud storage cp "${BUCKET}/models/production/model.joblib" "${BUCKET}/models/production/metadata.json" models/
+          MODEL_VERSION="$(jq -r .model_version models/metadata.json)"
+          echo "MODEL_VERSION=${MODEL_VERSION}" >> "$GITHUB_ENV"
+          echo "model_version=${MODEL_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "MODEL_LABEL=$(jq -r '"\(.model_version) (\(.config), \(.dataset_version), run MLflow \(.mlflow_run_id))"' models/metadata.json)" >> "$GITHUB_ENV"
+          # Tag unique de la livraison = commit du code + version du modèle (ex. a13bc92-v3)
+          TAG="$(git rev-parse --short=7 HEAD)-${MODEL_VERSION}"
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Construire l'image
-        run: docker build -t "$IMAGE:$SHORT_SHA" .
+        run: docker build -t "$IMAGE:$TAG" .
 
       - name: Tester l'image (smoke test sur le conteneur)
         run: |
-          docker run -d --name api -p 8000:8000 "$IMAGE:$SHORT_SHA"
-          python scripts/smoke_test.py http://localhost:8000 v1 --wait 60
+          docker run -d --name api -p 8000:8000 "$IMAGE:$TAG"
+          python3 scripts/smoke_test.py http://localhost:8000 "$MODEL_VERSION" --wait 60
 
       - name: Logs du conteneur (en cas d'échec)
         if: failure()
@@ -82,29 +151,29 @@ jobs:
       - name: Publier l'image
         id: publish
         run: |
-          docker push "$IMAGE:$SHORT_SHA"
-          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$SHORT_SHA")"
+          docker push "$IMAGE:$TAG"
+          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
           echo "DIGEST=${DIGEST}" >> "$GITHUB_ENV"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
 
       - name: Résumé de la livraison
         run: |
           {
-            echo "## Livraison ${SHORT_SHA}"
+            echo "## Livraison ${TAG}"
             echo ""
             echo "| Élément | Valeur |"
             echo "|---|---|"
             echo "| Commit | \`${{ github.event.workflow_run.head_sha }}\` |"
             echo "| Exécution CI | ${{ github.event.workflow_run.html_url }} |"
-            echo "| Image | \`${IMAGE}:${SHORT_SHA}\` |"
+            echo "| Image | \`${IMAGE}:${TAG}\` |"
             echo "| Empreinte (digest) | \`${DIGEST}\` |"
-            echo "| Modèle | v1 (C1, D1) |"
+            echo "| Modèle | ${MODEL_LABEL} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Conserver les métadonnées du modèle livré
         uses: actions/upload-artifact@v4
         with:
-          name: modele-${{ env.SHORT_SHA }}
+          name: modele-${{ env.TAG }}
           path: models/metadata.json
 
   deploiement:
@@ -113,8 +182,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NAMESPACE: credit-risk
-      SHORT_SHA: ${{ needs.livraison.outputs.short_sha }}
+      TAG: ${{ needs.livraison.outputs.tag }}
       DIGEST: ${{ needs.livraison.outputs.digest }}
+      MODEL_VERSION: ${{ needs.livraison.outputs.model_version }}
 
     steps:
       - name: Récupérer le commit livré
@@ -147,11 +217,11 @@ jobs:
         run: |
           test -f k8s/kustomization.yaml || { echo "k8s/kustomization.yaml absent du commit livré."; exit 1; }
           # Le CD fixe la version déployée dans la configuration Kustomize, puis l'applique.
-          sed -i "s/newTag: .*/newTag: \"${SHORT_SHA}\"/" k8s/kustomization.yaml
+          sed -i "s/newTag: .*/newTag: \"${TAG}\"/" k8s/kustomization.yaml
           kubectl apply -k k8s
           echo "APPLIED=true" >> "$GITHUB_ENV"
           kubectl annotate deployment/credit-api -n "$NAMESPACE" --overwrite \
-            kubernetes.io/change-cause="CD ${SHORT_SHA} (exécution ${{ github.run_id }})"
+            kubernetes.io/change-cause="CD ${TAG} (exécution ${{ github.run_id }})"
           kubectl rollout status deployment/credit-api -n "$NAMESPACE" --timeout=10m
 
       - name: Récupérer l'URL publique
@@ -164,7 +234,7 @@ jobs:
           echo "APP_URL=http://${IP}" >> "$GITHUB_ENV"
 
       - name: Smoke test sur l'URL cloud
-        run: python3 scripts/smoke_test.py "$APP_URL" v1 --wait 180
+        run: python3 scripts/smoke_test.py "$APP_URL" "$MODEL_VERSION" --wait 180
 
       - name: Vérifier que les pods exécutent l'image livrée
         run: |
@@ -180,12 +250,13 @@ jobs:
       - name: Résumé du déploiement
         run: |
           {
-            echo "## Déploiement ${SHORT_SHA} en production"
+            echo "## Déploiement ${TAG} en production"
             echo ""
             echo "| Élément | Valeur |"
             echo "|---|---|"
             echo "| URL | ${APP_URL} |"
             echo "| Image déployée | \`${DIGEST}\` |"
+            echo "| Modèle servi | ${MODEL_VERSION} |"
             echo "| Version précédente | \`${PREVIOUS_IMAGE}\` |"
             echo ""
             echo '```'
@@ -200,4 +271,4 @@ jobs:
           echo "Échec du déploiement : retour à ${PREVIOUS_IMAGE}"
           kubectl rollout undo deployment/credit-api -n "$NAMESPACE"
           kubectl rollout status deployment/credit-api -n "$NAMESPACE" --timeout=10m
-          echo "## Déploiement ${SHORT_SHA} refusé : retour automatique à ${PREVIOUS_IMAGE}" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Déploiement ${TAG} refusé : retour automatique à ${PREVIOUS_IMAGE}" >> "$GITHUB_STEP_SUMMARY"

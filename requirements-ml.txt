@@ -1,0 +1,3 @@
+# Réentraînement automatique : suivi des expériences et versionnement des données
+mlflow==3.19.0
+dvc[gs]==3.68.0
