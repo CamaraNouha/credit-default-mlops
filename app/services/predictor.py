@@ -7,7 +7,7 @@ from src.preprocessing import preprocess
 
 
 def decide(proba: float, approve_below: float, refuse_from: float) -> str:
-    if proba <= approve_below:
+    if proba < approve_below:
         return "ACCORD"
     if proba >= refuse_from:
         return "REFUS"
