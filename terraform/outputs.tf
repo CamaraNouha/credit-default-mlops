@@ -19,3 +19,9 @@ output "deployer_service_account" {
 output "get_credentials_command" {
   value = "gcloud container clusters get-credentials ${google_container_cluster.autopilot.name} --region ${var.region} --project ${var.project_id}"
 }
+
+
+output "ml_bucket" {
+  description = "Bucket ML : remote DVC (dvc/), MLflow (mlflow/) et modèles promus (models/)"
+  value       = "gs://${google_storage_bucket.ml.name}"
+}
