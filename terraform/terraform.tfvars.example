@@ -1,0 +1,4 @@
+project_id = "ton-projet-gcp"
+# region            = "europe-west1"
+# cluster_name      = "credit-risk-cluster"
+# github_repository = "CamaraNouha/credit-default-mlops"
