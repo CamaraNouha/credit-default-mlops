@@ -1,0 +1,9 @@
+# Paramètres non sensibles de l'application.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: credit-api-config
+data:
+  MODEL_DIR: /app/models
+  LOG_LEVEL: INFO
+  APP_NAME: Credit Default Risk API
