@@ -1,8 +1,8 @@
 outs:
-- md5: 86924dc9116534d653ed7c7635da3e1e
-  size: 1922753
+- md5: f52d409f60c87675ffc1b63efa54ced3
+  size: 2897190
   hash: md5
   path: credit_default.csv
 meta:
-  version: D1
-  n_clients: 20000
+  version: D2
+  n_clients: 30000
