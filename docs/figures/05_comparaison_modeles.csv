@@ -1,0 +1,6 @@
+modele,roc_auc,roc_auc_std,f1_macro,f1_macro_std,entrainement_s,latence_ms_p50,taille_mb
+Gradient Boosting (HistGB),0.7856,0.0054,0.6858,0.0054,1.3771,1.461,0.1225
+Random Forest (prof. 10),0.7854,0.0058,0.695,0.0053,0.6624,5.07,2.0601
+Random Forest (prof. 5) - C1,0.7809,0.0065,0.6769,0.0044,0.4027,4.885,0.206
+Arbre de décision (prof. 5),0.7667,0.0049,0.6694,0.0124,0.1083,0.436,0.0035
+Régression logistique,0.7609,0.005,0.6752,0.0025,0.0457,0.649,0.0019
