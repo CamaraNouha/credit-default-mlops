@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.errors import translate
 from app.model_loader import load_bundle
-from app.routers import health, model_card, predict
+from app.routers import health, model_card, portfolio, predict
 
 logging.basicConfig(level=settings.log_level)
 logger = logging.getLogger("app")
@@ -60,6 +60,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 app.include_router(health.router)
 app.include_router(predict.router)
 app.include_router(model_card.router)
+app.include_router(portfolio.router)
 
 # La page React (build) sera servie à la racine ; tant qu'elle n'existe pas, simple message.
 if (STATIC_DIR / "index.html").exists():

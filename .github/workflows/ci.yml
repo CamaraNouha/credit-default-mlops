@@ -29,7 +29,7 @@ jobs:
             requirements.txt
             requirements-dev.txt
 
-      - name: Installer les dépendances
+      - name: Installer les dépendances Python
         run: pip install -r requirements-dev.txt
 
       - name: Tests unitaires (prétraitement, métriques, décision)
@@ -40,6 +40,28 @@ jobs:
           pytest tests/integration --cov --cov-append
           --cov-report=xml --cov-report=term
           --junitxml=test-results/integration.xml
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Construire l'interface React
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Installer le navigateur Playwright
+        run: python -m playwright install --with-deps chromium
+
+      - name: Test de bout en bout (page web -> API -> modèle)
+        run: >
+          pytest tests/e2e
+          --screenshot only-on-failure --output test-results/playwright
+          --junitxml=test-results/e2e.xml
 
       - name: Publier les résultats et la couverture
         if: always()

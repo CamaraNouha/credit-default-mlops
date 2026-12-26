@@ -23,6 +23,7 @@ from src.data import RAW_PATH, load_raw
 from src.evaluate import compute_metrics, confusion, measure_inference
 from src.models import build_model, for_serving
 from src.paths import safe_path
+from src.portfolio import build_portfolio
 from src.preprocessing import FEATURE_COLUMNS, prepare_training_data
 
 
@@ -138,6 +139,7 @@ def main(argv=None) -> dict:
         },
         "confusion_test": confusion(y_test, test_proba, threshold),
         "zones_test": zone_shares(test_proba, decision["approve_below"], decision["refuse_from"]),
+        "portfolio": build_portfolio(X_test, y_test, test_proba, decision),
         "data": {
             "n_total": len(X),
             "n_train": len(X_train),

@@ -81,3 +81,16 @@ def test_api_serves_the_freshly_trained_model(trained, monkeypatch):
         response = client.post("/predict", json=VALID_CLIENT)
     assert response.status_code == 200
     assert response.json()["model_version"] == "v-test"
+
+
+
+def test_api_serves_portfolio_statistics_of_the_trained_model(trained, monkeypatch):
+    out_dir, metadata = trained
+    monkeypatch.setattr(settings, "model_dir", out_dir)
+    with TestClient(app) as client:
+        response = client.get("/portfolio")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["model_version"] == "v-test"
+    assert body["n_clients"] == metadata["data"]["n_test"]
+    assert {d["decision"] for d in body["decisions"]} == {"ACCORD", "ETUDE_MANUELLE", "REFUS"}
