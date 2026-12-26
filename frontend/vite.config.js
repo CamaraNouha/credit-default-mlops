@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 // Routes servies par FastAPI : en développement, Vite les redirige vers l'API.
-const API_ROUTES = ["/health", "/predict", "/model-card", "/explain", "/agent"];
+const API_ROUTES = ["/health", "/predict", "/model-card", "/portfolio", "/explain", "/agent"];
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

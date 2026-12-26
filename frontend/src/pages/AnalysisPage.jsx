@@ -4,10 +4,12 @@ import FormStepper, { STEPS } from "../components/form/FormStepper";
 import StepBills from "../components/form/StepBills";
 import StepPaymentHistory from "../components/form/StepPaymentHistory";
 import StepProfile from "../components/form/StepProfile";
+import ClientHistoryChart from "../components/result/ClientHistoryChart";
 import History from "../components/result/History";
 import ResultPanel from "../components/result/ResultPanel";
 import { EMPTY_CLIENT, STEP_FIELDS, toPayload } from "../data/fields";
 import { CLIENT_FIABLE, CLIENT_INVALIDE, CLIENT_RISQUE } from "../data/presets";
+import { useAnalyses } from "../state/AnalysesContext";
 
 const STEP_COMPONENTS = [StepProfile, StepPaymentHistory, StepBills];
 
@@ -19,7 +21,7 @@ export default function AnalysisPage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
-  const [history, setHistory] = useState([]);
+  const analyses = useAnalyses();
 
   // Erreurs renvoyées par l'API (422), indexées par nom de champ.
   const fieldErrors = useMemo(
@@ -46,9 +48,13 @@ export default function AnalysisPage() {
     try {
       const prediction = await api.predict(toPayload(source));
       setResult(prediction);
-      setHistory((items) =>
-        [{ id: `${Date.now()}-${items.length}`, at: new Date(), ...prediction }, ...items].slice(0, 6)
-      );
+      analyses.add({
+        probabilite_defaut: prediction.probabilite_defaut,
+        decision: prediction.decision,
+        model_version: prediction.model_version,
+        plafond: source.LIMIT_BAL === "" ? null : Number(source.LIMIT_BAL),
+        age: source.AGE === "" ? null : Number(source.AGE),
+      });
     } catch (err) {
       setResult(null);
       setError(err);
@@ -107,7 +113,7 @@ export default function AnalysisPage() {
             e.preventDefault();
             analyse();
           }}
-          className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2"
+          className="space-y-5 self-start rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2"
         >
           <FormStepper step={step} onStepChange={setStep} fieldErrors={fieldErrors} />
 
@@ -137,7 +143,8 @@ export default function AnalysisPage() {
 
         <aside className="space-y-6">
           <ResultPanel loading={loading} result={result} error={error} />
-          <History items={history} />
+          <ClientHistoryChart client={client} />
+          <History items={analyses.items.slice(0, 5)} />
         </aside>
       </div>
     </div>

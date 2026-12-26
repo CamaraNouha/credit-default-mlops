@@ -10,6 +10,11 @@ export function formatAmount(value) {
   return Number(value).toLocaleString("fr-FR");
 }
 
+export function formatMillions(value) {
+  if (value === null || value === undefined) return "—";
+  return `${(value / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M`;
+}
+
 export function formatNumber(value, digits = 3) {
   if (value === null || value === undefined) return "—";
   return Number(value).toLocaleString("fr-FR", { maximumFractionDigits: digits });
