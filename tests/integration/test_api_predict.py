@@ -35,6 +35,7 @@ def test_empty_object_returns_explicit_422(client):
     assert body["erreur"] == "Entrée invalide"
     assert "aide" in body
     assert "LIMIT_BAL" in {d["champ"] for d in body["details"]}
+    assert any(d["message"] == "Champ obligatoire" for d in body["details"])
 
 
 def test_missing_body_returns_422(client):

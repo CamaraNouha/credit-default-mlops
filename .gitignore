@@ -23,8 +23,7 @@ models/*
 # Frontend
 frontend/node_modules/
 frontend/dist/
-app/static/*
-!app/static/.gitkeep
+app/static/
 
 # Secrets
 .env
