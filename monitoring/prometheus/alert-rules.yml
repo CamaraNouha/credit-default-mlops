@@ -1,0 +1,31 @@
+# Règles d'alerte évaluées par Prometheus toutes les 15 secondes.
+groups:
+  - name: credit-api
+    rules:
+      - alert: EntreesRejeteesElevees
+        # Au moins 5 entrées rejetées (erreurs 422) sur la dernière minute, tous pods confondus.
+        expr: sum(increase(credit_api_rejected_inputs_total[1m])) >= 5
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Au moins 5 entrées rejetées en 1 minute"
+          description: "{{ $value | printf \"%.0f\" }} requêtes invalides reçues sur la dernière minute."
+
+      - alert: ApiInjoignable
+        # Un pod de l'API ne répond plus à la collecte depuis 1 minute.
+        expr: up{job="credit-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Le pod {{ $labels.pod }} ne répond plus"
+
+      - alert: LatencePredictionElevee
+        # 95 % des prédictions doivent répondre en moins de 500 ms.
+        expr: histogram_quantile(0.95, sum by (le) (rate(credit_api_request_duration_seconds_bucket{route="/predict"}[5m]))) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latence p95 de /predict supérieure à 500 ms"
