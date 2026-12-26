@@ -145,9 +145,11 @@ jobs:
       - name: Déployer la nouvelle version
         id: deploy
         run: |
+          test -f k8s/kustomization.yaml || { echo "k8s/kustomization.yaml absent du commit livré."; exit 1; }
           # Le CD fixe la version déployée dans la configuration Kustomize, puis l'applique.
           sed -i "s/newTag: .*/newTag: \"${SHORT_SHA}\"/" k8s/kustomization.yaml
           kubectl apply -k k8s
+          echo "APPLIED=true" >> "$GITHUB_ENV"
           kubectl annotate deployment/credit-api -n "$NAMESPACE" --overwrite \
             kubernetes.io/change-cause="CD ${SHORT_SHA} (exécution ${{ github.run_id }})"
           kubectl rollout status deployment/credit-api -n "$NAMESPACE" --timeout=10m
@@ -192,8 +194,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Retour arrière automatique en cas d'échec
-        # Seulement si le déploiement a été tenté et qu'une version précédente existe.
-        if: failure() && steps.deploy.outcome != 'skipped' && env.PREVIOUS_IMAGE != 'aucune'
+        # Seulement si le cluster a réellement été modifié et qu'une version précédente existe.
+        if: failure() && env.APPLIED == 'true' && env.PREVIOUS_IMAGE != 'aucune'
         run: |
           echo "Échec du déploiement : retour à ${PREVIOUS_IMAGE}"
           kubectl rollout undo deployment/credit-api -n "$NAMESPACE"

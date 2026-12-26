@@ -1,0 +1,15 @@
+# Accès externe : Google crée un load balancer avec une IP publique.
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-api
+  labels:
+    app: credit-api
+spec:
+  type: LoadBalancer
+  selector:
+    app: credit-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

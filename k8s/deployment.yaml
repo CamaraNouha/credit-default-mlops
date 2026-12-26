@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: credit-api
+  labels:
+    app: credit-api
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5          # versions conservées pour le retour arrière
+  selector:
+    matchLabels:
+      app: credit-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0            # jamais moins de 2 pods prêts pendant une mise à jour
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: credit-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          # Le tag est fixé par kustomization.yaml (puis par le CD) : jamais "latest".
+          image: ghcr.io/camaranouha/credit-default-mlops
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: credit-api-config
+          env:
+            # Référence à un secret (clé du futur agent IA) ; optionnel pour l'instant.
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: credit-api-secrets
+                  key: LLM_API_KEY
+                  optional: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 250m
+              memory: 512Mi
+          # Disponibilité : le pod ne reçoit du trafic que si le modèle est chargé.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+          # Vie : le pod est redémarré s'il ne répond plus.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
