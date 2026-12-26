@@ -13,6 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.errors import translate
 from app.model_loader import load_bundle
+from app.monitoring import MODEL_INFO, REJECTED_INPUTS, metrics_middleware, route_label
+from app.monitoring import router as monitoring_router
 from app.routers import health, model_card, portfolio, predict
 
 logging.basicConfig(level=settings.log_level)
@@ -25,6 +27,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 async def lifespan(app: FastAPI):
     try:
         app.state.bundle = load_bundle(settings.model_dir)
+        MODEL_INFO.labels(app.state.bundle.version).set(1)
         logger.info("Modèle %s chargé depuis %s", app.state.bundle.version, settings.model_dir)
     except (FileNotFoundError, ValueError) as exc:
         app.state.bundle = None
@@ -33,11 +36,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
+app.middleware("http")(metrics_middleware)
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """Erreur 422 explicite : quel champ, quel problème, quelle valeur reçue."""
+    REJECTED_INPUTS.labels(route_label(request)).inc()
     details = [
         {
             "champ": ".".join(str(p) for p in err["loc"] if p != "body") or "body",
@@ -61,6 +66,7 @@ app.include_router(health.router)
 app.include_router(predict.router)
 app.include_router(model_card.router)
 app.include_router(portfolio.router)
+app.include_router(monitoring_router)
 
 # La page React (build) sera servie à la racine ; tant qu'elle n'existe pas, simple message.
 if (STATIC_DIR / "index.html").exists():
