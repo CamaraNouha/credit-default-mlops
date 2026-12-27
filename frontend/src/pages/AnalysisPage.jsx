@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import FormStepper, { STEPS } from "../components/form/FormStepper";
 import StepBills from "../components/form/StepBills";
 import StepPaymentHistory from "../components/form/StepPaymentHistory";
 import StepProfile from "../components/form/StepProfile";
 import ClientHistoryChart from "../components/result/ClientHistoryChart";
+import ExplanationPanel from "../components/result/ExplanationPanel";
 import History from "../components/result/History";
 import ResultPanel from "../components/result/ResultPanel";
 import { EMPTY_CLIENT, STEP_FIELDS, toPayload } from "../data/fields";
@@ -21,6 +22,8 @@ export default function AnalysisPage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
+  const [explanation, setExplanation] = useState(null);
+  const lastRequest = useRef(0); // ignore l'explication d'une analyse remplacée entre-temps
   const analyses = useAnalyses();
 
   // Erreurs renvoyées par l'API (422), indexées par nom de champ.
@@ -35,6 +38,7 @@ export default function AnalysisPage() {
     setClient({ ...EMPTY_CLIENT, ...data });
     setError(null);
     setResult(null);
+    setExplanation(null);
   }
 
   function reset() {
@@ -45,9 +49,16 @@ export default function AnalysisPage() {
   async function analyse(source = client) {
     setLoading(true);
     setError(null);
+    setExplanation(null);
+    const requestId = ++lastRequest.current;
     try {
-      const prediction = await api.predict(toPayload(source));
+      const payload = toPayload(source);
+      const prediction = await api.predict(payload);
       setResult(prediction);
+      // L'explication arrive juste après le résultat, sans le retarder.
+      api.explain(payload)
+        .then((body) => requestId === lastRequest.current && setExplanation(body))
+        .catch(() => requestId === lastRequest.current && setExplanation({ indisponible: true }));
       analyses.add({
         probabilite_defaut: prediction.probabilite_defaut,
         decision: prediction.decision,
@@ -106,40 +117,44 @@ export default function AnalysisPage() {
       </section>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* noValidate : on laisse l'API valider, pour afficher ses erreurs 422 explicites */}
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            analyse();
-          }}
-          className="space-y-5 self-start rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2"
-        >
-          <FormStepper step={step} onStepChange={setStep} fieldErrors={fieldErrors} />
+        <div className="space-y-6 lg:col-span-2">
+          {/* noValidate : on laisse l'API valider, pour afficher ses erreurs 422 explicites */}
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              analyse();
+            }}
+            className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+          >
+            <FormStepper step={step} onStepChange={setStep} fieldErrors={fieldErrors} />
 
-          <div className="min-h-64">
-            <CurrentStep client={client} onChange={updateField} fieldErrors={fieldErrors} />
-          </div>
-
-          <div className="flex items-center justify-between border-t border-slate-100 pt-4">
-            <button type="button" disabled={step === 0} onClick={() => setStep((s) => s - 1)}
-              className={`${buttonBase} border-slate-200 bg-white text-slate-600 hover:bg-slate-50`}>
-              ← Précédent
-            </button>
-            <div className="flex gap-2">
-              {!isLastStep && (
-                <button type="button" data-testid="next-step" onClick={() => setStep((s) => s + 1)}
-                  className={`${buttonBase} border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
-                  Suivant →
-                </button>
-              )}
-              <button type="submit" data-testid="submit" disabled={loading}
-                className={`${buttonBase} border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700`}>
-                {loading ? "Analyse en cours…" : "Analyser le risque"}
-              </button>
+            <div className="min-h-64">
+              <CurrentStep client={client} onChange={updateField} fieldErrors={fieldErrors} />
             </div>
-          </div>
-        </form>
+
+            <div className="flex items-center justify-between border-t border-slate-100 pt-4">
+              <button type="button" disabled={step === 0} onClick={() => setStep((s) => s - 1)}
+                className={`${buttonBase} border-slate-200 bg-white text-slate-600 hover:bg-slate-50`}>
+                ← Précédent
+              </button>
+              <div className="flex gap-2">
+                {!isLastStep && (
+                  <button type="button" data-testid="next-step" onClick={() => setStep((s) => s + 1)}
+                    className={`${buttonBase} border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
+                    Suivant →
+                  </button>
+                )}
+                <button type="submit" data-testid="submit" disabled={loading}
+                  className={`${buttonBase} border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700`}>
+                  {loading ? "Analyse en cours…" : "Analyser le risque"}
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {result && !error && <ExplanationPanel explanation={explanation} />}
+        </div>
 
         <aside className="space-y-6">
           <ResultPanel loading={loading} result={result} error={error} />

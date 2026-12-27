@@ -15,7 +15,8 @@ from app.errors import translate
 from app.model_loader import load_bundle
 from app.monitoring import MODEL_INFO, REJECTED_INPUTS, metrics_middleware, route_label
 from app.monitoring import router as monitoring_router
-from app.routers import health, model_card, portfolio, predict
+from app.routers import explain, health, model_card, portfolio, predict
+from app.services.explainer import build_explainer
 
 logging.basicConfig(level=settings.log_level)
 logger = logging.getLogger("app")
@@ -28,9 +29,11 @@ async def lifespan(app: FastAPI):
     try:
         app.state.bundle = load_bundle(settings.model_dir)
         MODEL_INFO.labels(app.state.bundle.version).set(1)
+        app.state.explainer = build_explainer(app.state.bundle.model)
         logger.info("Modèle %s chargé depuis %s", app.state.bundle.version, settings.model_dir)
     except (FileNotFoundError, ValueError) as exc:
         app.state.bundle = None
+        app.state.explainer = None
         logger.error("Modèle non chargé : %s", exc)
     yield
 
@@ -64,6 +67,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 app.include_router(health.router)
 app.include_router(predict.router)
+app.include_router(explain.router)
 app.include_router(model_card.router)
 app.include_router(portfolio.router)
 app.include_router(monitoring_router)
