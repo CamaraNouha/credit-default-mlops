@@ -39,4 +39,6 @@ export const api = {
   portfolio: () => request("/portfolio"),
   predict: (client) =>
     request("/predict", { method: "POST", body: JSON.stringify(client) }),
+  explain: (client) =>
+    request("/explain", { method: "POST", body: JSON.stringify(client) }),
 };

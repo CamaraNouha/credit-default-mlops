@@ -119,3 +119,18 @@ def test_dashboard_loads_and_records_analyses(page: Page, live_server):
 
     page.get_by_test_id("nav-dashboard").click()
     expect(page.get_by_test_id("activity-count")).to_have_text("1")
+
+
+def test_risky_client_decision_is_explained(page: Page, live_server):
+    """IA explicable : la décision est accompagnée des facteurs SHAP qui l'expliquent."""
+    page.goto(f"{live_server}/#/analyse")
+    page.get_by_test_id("preset-risque").click()
+    page.get_by_test_id("submit").click()
+
+    explanation = page.get_by_test_id("explanation")
+    expect(explanation).to_be_visible()
+    expect(explanation).to_contain_text("Score de référence")
+    expect(page.get_by_test_id("factor")).to_have_count(8)
+    # Sur le modèle de test, le retard du dernier mois est le facteur principal.
+    expect(page.get_by_test_id("factor").first).to_contain_text("Statut de paiement (dernier mois)")
+    expect(page.get_by_test_id("factor").first).to_contain_text("2 mois de retard")
