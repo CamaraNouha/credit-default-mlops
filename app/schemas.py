@@ -77,3 +77,21 @@ class HealthOutput(BaseModel):
     status: Literal["ok", "unavailable"]
     model_loaded: bool
     model_version: str | None = None
+
+
+class Factor(BaseModel):
+    variable: str
+    libelle: str
+    valeur: float = Field(description="Valeur de la variable pour ce client")
+    contribution: float = Field(description="Effet sur la probabilité de défaut (+ augmente, - diminue)")
+
+
+class ExplanationOutput(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_version: str
+    probabilite_defaut: float
+    score_reference: float = Field(description="Score moyen du modèle, avant prise en compte du client")
+    facteurs: list[Factor] = Field(description="Variables les plus influentes, de la plus forte à la plus faible")
+    autres_facteurs: float = Field(description="Somme des contributions des autres variables")
+    methode: str
